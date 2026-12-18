@@ -1,8 +1,8 @@
 // The family's other two marks, for About beside this app's own, as the
 // OpenProject apps draw them (OpenFinances' lib/app/family_marks.dart):
-// OpenDesign (a ruler and pencil: Flaticon, Arkinasi) and
-// OpenProject (a circuit brain: Flaticon, gravisio), both credited on the
-// Licenses screen and in ICONS.md. The glyph on a 1024 grid on the family's
+// OpenDesign (a ruler and pencil) and OpenProject (a circuit brain), the
+// family's own designs, inspired by Flaticon icons (Arkinasi, gravisio) that
+// are credited as sources on the Licenses screen and in ICONS.md. The glyph on a 1024 grid on the family's
 // rounded plate (corners 22% of the edge, #303237), the glyph white. Outlines
 // in source are how these marks ship: no icon files (ICONS.md).
 

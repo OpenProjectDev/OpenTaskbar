@@ -25,8 +25,9 @@ settings window's Licenses screen.
 - `settings_app/assets/fonts/manrope/`: Manrope, under the SIL Open Font
   License 1.1, with its license file beside it.
 - The OpenProject and OpenDesign marks drawn from outlines in
-  `settings_app/lib/ui/family_marks.dart`: adapted from Flaticon icons,
-  credited in [ICONS.md](ICONS.md) and in the app. They are the OpenProject
+  `settings_app/lib/ui/family_marks.dart`: the family's own redesigns,
+  inspired by Flaticon icons that are credited as sources in
+  [ICONS.md](ICONS.md) and in the app. They are the OpenProject
   family's marks and aren't offered for reuse.
 - What the release builds bundle: the .NET runtime and Windows Desktop
   runtime (MIT, Microsoft), Microsoft.Data.Sqlite and System.Drawing.Common
