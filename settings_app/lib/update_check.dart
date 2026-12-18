@@ -9,7 +9,7 @@ import 'dart:io';
 
 /// Where releases are published. The public repository's name is the
 /// developer's to choose; this is the expected one.
-const String kGitHubRepo = 'OpenProjectDev/ClaudeTaskbar';
+const String kGitHubRepo = 'OpenProjectDev/OpenTaskbar';
 
 sealed class UpdateResult {
   const UpdateResult();

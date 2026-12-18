@@ -34,7 +34,7 @@ A status light for every Claude Code session and Codex thread you have open in V
 
 ## Install
 
-1. Download `ClaudeTaskbar-<version>-win-x64.zip` from [Releases](https://github.com/OpenProjectDev/ClaudeTaskbar/releases) and unzip it. Put the `ClaudeTaskbar` folder inside somewhere you'll keep, such as `%LOCALAPPDATA%\ClaudeTaskbar`: Start with Windows remembers where the exe is. The `settings` folder must stay beside `ClaudeTaskbar.exe`.
+1. Download `ClaudeTaskbar-<version>-win-x64.zip` from [Releases](https://github.com/OpenProjectDev/OpenTaskbar/releases) and unzip it. Put the `ClaudeTaskbar` folder inside somewhere you'll keep, such as `%LOCALAPPDATA%\ClaudeTaskbar`: Start with Windows remembers where the exe is. The `settings` folder must stay beside `ClaudeTaskbar.exe`.
 2. Run `ClaudeTaskbar.exe`. The first time, the settings window opens because the Claude Code hooks aren't installed yet.
 3. Click **Install** under Claude Code hooks, and **Start with Windows** if you want it at sign-in.
 
