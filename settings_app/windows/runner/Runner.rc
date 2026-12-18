@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "OpenProject" "\0"
-            VALUE "FileDescription", "Claude Taskbar settings" "\0"
+            VALUE "FileDescription", "OpenTaskbar settings" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "ClaudeTaskbarSettings" "\0"
             VALUE "LegalCopyright", "" "\0"
             VALUE "OriginalFilename", "ClaudeTaskbarSettings.exe" "\0"
-            VALUE "ProductName", "Claude Taskbar" "\0"
+            VALUE "ProductName", "OpenTaskbar" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

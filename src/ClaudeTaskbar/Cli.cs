@@ -91,7 +91,7 @@ public static class Cli
         using var process = Process.GetProcessById((int)pid);
         Win32.PostMessage(hwnd, TaskbarWindow.QuitMessage, IntPtr.Zero, IntPtr.Zero);
         if (!process.WaitForExit(TimeSpan.FromSeconds(10)))
-            throw new TimeoutException("Claude Taskbar did not end within 10 seconds");
+            throw new TimeoutException("OpenTaskbar did not end within 10 seconds");
         Console.WriteLine(JsonSerializer.Serialize(new { quit = "ended" }));
         return 0;
     }

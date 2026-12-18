@@ -1,4 +1,4 @@
-// The Licenses screen: everything Claude Taskbar ships, each with its full
+// The Licenses screen: everything OpenTaskbar ships, each with its full
 // text. First this app (GPLv3 or later, the repository's LICENSE), the two
 // family marks and the font; then what the circles app bundles (the .NET
 // runtimes, since the release build is self-contained, and every package in
@@ -31,7 +31,7 @@ Future<List<LicenseItem>> loadLicenses() async {
   final flaticon = await asset('assets/licenses/Flaticon.txt');
   final items = [
     LicenseItem(
-      'Claude Taskbar',
+      'OpenTaskbar',
       'This app, its icon included',
       'Copyright (C) 2026 Hosein Sadeqi',
       'GNU General Public License v3.0 or later',

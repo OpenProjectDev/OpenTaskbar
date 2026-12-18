@@ -1,5 +1,5 @@
 name: claude_taskbar_settings
-description: "Claude Taskbar's settings window"
+description: "OpenTaskbar's settings window"
 publish_to: 'none'
 version: 0.1.8+9
 
@@ -22,7 +22,7 @@ flutter:
     - assets/licenses/
     - assets/fonts/manrope/OFL.txt
     # This app's own mark, for About.
-    - assets/claudetaskbar-mark.png
+    - assets/opentaskbar-mark.png
 
   fonts:
     # Manrope (SIL Open Font License 1.1, assets/fonts/manrope/OFL.txt), the

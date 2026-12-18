@@ -160,6 +160,7 @@ public sealed class SessionStore : IDisposable
             if (w.Tabs == null) continue;
             foreach (var sessionId in w.Tabs.OrderedSessionIds)
             {
+                if (CodexSessions.IsCodex(sessionId)) continue; // Codex tabs are read from Codex's own files below
                 if (!known.Add(sessionId)) continue;
                 var s = FromTranscriptOnly(sessionId, w.Workspace.FolderPath);
                 ApplyRunningSubagents(s);
@@ -186,7 +187,36 @@ public sealed class SessionStore : IDisposable
         // folder and showed as capsule members. A session VS Code
         // doesn't list as a tab is now shown only if it has a transcript, i.e. something was
         // said in it. A brand-new real tab appears once VS Code saves its tab list (~60s).
-        return sessions.Where(s => s.WindowHandle.HasValue && (s.IsOpenAsTab || (HasTranscript(s) && !ClosedAsTab(s, open)))).ToList();
+        var shown = sessions.Where(s => s.WindowHandle.HasValue && (s.IsOpenAsTab || (HasTranscript(s) && !ClosedAsTab(s, open)))).ToList();
+
+        // Codex sessions (CodexSessions): a thread that is alive, in the window whose tab list
+        // holds it, else in the open window whose folder holds its cwd.
+        foreach (var c in CodexSessions.Read())
+        {
+            ResolveCodexWindow(c, open);
+            if (!c.WindowHandle.HasValue) continue;
+            ApplySeen(c);
+            shown.Add(c);
+        }
+        return shown;
+    }
+
+    /// <summary>The window a Codex thread belongs to. By its tab (the saved tab list names the
+    /// thread), else by the deepest open workspace folder containing the thread's cwd. Not by
+    /// a ghost-prone shortcut: a parent folder's window contains every project, so a thread
+    /// whose own window is closed would land in it (found on the Claude side, 2026-11-09);
+    /// here a thread is only listed while Codex holds its lock, which ends with its window.</summary>
+    private static void ResolveCodexWindow(SessionState s, List<OpenWindow> open)
+    {
+        var byTab = open.FirstOrDefault(w => w.Tabs?.OrderedSessionIds.Contains(s.SessionId, StringComparer.OrdinalIgnoreCase) == true);
+        var window = byTab ?? open
+            .Where(w => IsUnderOrEqual(s.Cwd, w.Workspace.FolderPath))
+            .OrderByDescending(w => w.Workspace.FolderPath.Length)
+            .FirstOrDefault();
+        s.IsOpenAsTab = byTab != null;
+        if (window == null) return;
+        s.CanonicalCwd = window.Workspace.FolderPath;
+        s.WindowHandle = window.Hwnd;
     }
 
     /// <summary>Grace a session that isn't (yet) in its window's saved tab list gets, for a
@@ -197,7 +227,7 @@ public sealed class SessionStore : IDisposable
     /// last sign of life, and the session isn't in it: VS Code itself recorded that the tab
     /// is gone.
     ///
-    /// BUG found live, 2026-11-09 (a closed tab's circle stayed in the OpenDisk capsule,
+    /// BUG found live, 2026-11-09 (a closed tab's circle stayed in a window's capsule,
     /// "Idle for a while", for hours): closing a Claude tab fires no SessionEnd, and a
     /// session with a transcript was shown while its window was open, to cover a new tab
     /// before VS Code saves its tab list. Here the session's last sign was its resume at

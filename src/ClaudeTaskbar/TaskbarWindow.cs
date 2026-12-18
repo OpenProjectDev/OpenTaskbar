@@ -126,9 +126,9 @@ public sealed class TaskbarWindow
         // destroys the embedded window along with the taskbar, can't stop the app: the
         // next tick just re-creates it.
         _hwnd = Win32.CreateWindowEx(
-            Win32.WS_EX_TOOLWINDOW, ClassName, "Claude Taskbar Controller", Win32.WS_POPUP,
+            Win32.WS_EX_TOOLWINDOW, ClassName, "OpenTaskbar Controller", Win32.WS_POPUP,
             0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-        _circles = new TaskbarEmbeddedWindow(_hwnd, "Claude Taskbar", HandleCirclesMessage);
+        _circles = new TaskbarEmbeddedWindow(_hwnd, "OpenTaskbar", HandleCirclesMessage);
 
         Reflow(); // creates/embeds the circles window, positions it and pushes the first frame
 
@@ -508,7 +508,7 @@ public sealed class TaskbarWindow
     public const string ControllerClassName = ClassName;
 
     /// <summary>Registered so the settings app (through <c>--quit</c>, see Cli) can end this
-    /// copy: "Terminate Claude Taskbar".</summary>
+    /// copy: "Terminate OpenTaskbar".</summary>
     public static readonly uint QuitMessage = Win32.RegisterWindowMessage("ClaudeTaskbar.Quit");
 
     /// <summary>The settings window is its own Flutter app (settings_app/), deployed in the
@@ -605,7 +605,7 @@ public sealed class TaskbarWindow
             // the "Desktop N" label shown in Task View at render time, it isn't stored per-
             // desktop — confirmed live), so that's the only case using a generic label.
             var label = string.IsNullOrEmpty(slot.DesktopName) ? "Empty desktop" : slot.DesktopName;
-            return new List<string> { label, "No Claude Code session" };
+            return new List<string> { label, "No Claude Code or Codex session" };
         }
 
         var lines = BuildSessionTooltipLines(slot.Session!);
@@ -622,6 +622,15 @@ public sealed class TaskbarWindow
         // project name just repeats the desktop's. Project name only when VS Code has no
         // saved title for this session.
         var lines = new List<string> { string.IsNullOrEmpty(s.TabTitle) ? s.ProjectName : s.TabTitle, s.StateLabel };
+        if (s.Provider == "codex")
+        {
+            // Codex records neither approvals, subagents nor background commands, so none of
+            // those lines can appear; the token total is its own.
+            lines.Add("Codex");
+            if (s.IsSeen) lines.Add("Marked as seen");
+            if (s.TokensTotal.HasValue) lines.Add($"{TranscriptTokenReader.Format(s.TokensTotal.Value)} tokens used");
+            return lines;
+        }
         var duration = TaskStartReader.GetRunningDuration(s.SessionId);
         if (duration.HasValue) lines.Add($"Running {FormatDuration(duration.Value)}");
         // From Claude Code's own subagent transcripts (SubagentTracker), not the hook's
@@ -724,7 +733,9 @@ public sealed class TaskbarWindow
         // Preferred: route the link to the session's own VS Code window by its internal id,
         // which takes focus timing out of it entirely (VsCodeWindowIds). If no id is found,
         // fall back to waiting until the window has settled in front (below).
-        if (VsCodeWindowIds.Find(session.SessionId, session.CanonicalCwd) is { } windowId)
+        // Codex threads skip this: the id lookup reads Claude's logs.
+        if (!CodexSessions.IsCodex(session.SessionId)
+            && VsCodeWindowIds.Find(session.SessionId, session.CanonicalCwd) is { } windowId)
         {
             ClaudeTabLink.Open(session.SessionId, windowId);
         }
@@ -778,7 +789,8 @@ public sealed class TaskbarWindow
 
         if (_linkSettledSinceUtc is { } since && now - since >= TabLinkSettle)
         {
-            ClaudeTabLink.Open(_linkSessionId);
+            if (CodexSessions.IsCodex(_linkSessionId)) CodexTabLink.Open(CodexSessions.RawId(_linkSessionId));
+            else ClaudeTabLink.Open(_linkSessionId);
         }
         else if (now < _linkDeadlineUtc)
         {

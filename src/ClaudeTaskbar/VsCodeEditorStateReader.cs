@@ -116,7 +116,7 @@ public static class VsCodeEditorStateReader
                     // One entry per tab INCLUDING non-Claude tabs (null), because mru holds
                     // indices into this full list — confirmed live: a group of
                     // [main.dart, <Claude tab>, <Claude tab>] had mru [1,2,0].
-                    var groupTabs = editors.EnumerateArray().Select(ExtractClaudeTab).ToList();
+                    var groupTabs = editors.EnumerateArray().Select(ExtractTab).ToList();
                     var groupSessionIds = groupTabs.Select(t => t?.SessionId).ToList();
                     orderedIds.AddRange(groupSessionIds.Where(id => id != null)!);
                     foreach (var t in groupTabs)
@@ -154,22 +154,38 @@ public static class VsCodeEditorStateReader
         }
     }
 
-    /// <summary>A Claude tab's session id and title, or null for any other tab. Two levels
-    /// of stringified JSON: the tab's "value" is a JSON string with "title", and its "state"
-    /// field is another JSON string holding "sessionID" — all confirmed live.</summary>
-    private static (string SessionId, string? Title)? ExtractClaudeTab(JsonElement editorEntry)
+    /// <summary>A session tab's id and title, or null for any other tab: a Claude tab (id as
+    /// is) or a Codex tab (id as "codex:&lt;thread id&gt;"). Two levels of stringified JSON for
+    /// Claude: the tab's "value" is a JSON string with "title", and its "state" field is another
+    /// JSON string holding "sessionID", confirmed live. Codex (verified 2026-12-18, extension
+    /// 26.1215): "providedId" is "chatgpt.conversationEditor" and "editorResource.external" is
+    /// `openai-codex://route/local/&lt;thread id&gt;`; a panel not yet bound to a thread says
+    /// `route/extension/panel/new` and is not a session here.</summary>
+    private static (string SessionId, string? Title)? ExtractTab(JsonElement editorEntry)
     {
         try
         {
             if (!editorEntry.TryGetProperty("value", out var val) || val.ValueKind != JsonValueKind.String) return null;
             using var valDoc = JsonDocument.Parse(val.GetString()!);
             var v = valDoc.RootElement;
-            if (!v.TryGetProperty("providedId", out var pid) || pid.GetString() != "claudeVSCodePanel") return null;
+            var providedId = v.TryGetProperty("providedId", out var pid) ? pid.GetString() : null;
+            var title = v.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+
+            if (providedId == "chatgpt.conversationEditor")
+            {
+                const string route = "openai-codex://route/local/";
+                if (!v.TryGetProperty("editorResource", out var res) || res.ValueKind != JsonValueKind.Object) return null;
+                var external = res.TryGetProperty("external", out var ex) && ex.ValueKind == JsonValueKind.String ? ex.GetString() : null;
+                if (external == null || !external.StartsWith(route, StringComparison.Ordinal)) return null;
+                var thread = external[route.Length..].Split('?', '/', '#')[0];
+                return Guid.TryParse(thread, out _) ? (CodexSessions.Prefix + thread, null) : null; // the tab's own title is just "Codex"
+            }
+
+            if (providedId != "claudeVSCodePanel") return null;
             if (!v.TryGetProperty("state", out var st) || st.ValueKind != JsonValueKind.String) return null;
             using var stDoc = JsonDocument.Parse(st.GetString()!);
             var id = stDoc.RootElement.TryGetProperty("sessionID", out var sid) ? sid.GetString() : null;
             if (id == null) return null;
-            var title = v.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
             return (id, title);
         }
         catch

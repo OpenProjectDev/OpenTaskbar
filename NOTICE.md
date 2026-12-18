@@ -1,8 +1,8 @@
-# Claude Taskbar: licenses
+# OpenTaskbar: licenses
 
 Copyright (C) 2026 Hosein Sadeqi
 
-Claude Taskbar is free software: you can redistribute it and/or modify it
+OpenTaskbar is free software: you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the Free
 Software Foundation, either version 3 of the License, or (at your option)
 any later version. See [LICENSE](LICENSE).
@@ -38,8 +38,9 @@ settings window's Licenses screen.
 
 ## The names
 
-The GPL doesn't cover the Claude Taskbar and OpenProject names. They identify
+The GPL doesn't cover the OpenTaskbar and OpenProject names. They identify
 this project and aren't offered for reuse: a fork uses its own name.
 
-Claude is a trademark of Anthropic. This project is not made by, endorsed by
-or affiliated with Anthropic.
+Claude is a trademark of Anthropic, and Codex and OpenAI are trademarks of
+OpenAI. This project is not made by, endorsed by or affiliated with Anthropic
+or OpenAI.

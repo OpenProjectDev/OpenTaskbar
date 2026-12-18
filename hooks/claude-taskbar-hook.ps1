@@ -1,6 +1,6 @@
-# Claude Taskbar — session-state hook
+# OpenTaskbar — session-state hook
 #
-# Installed by the Claude Taskbar settings window as
+# Installed by the OpenTaskbar settings window as
 # %USERPROFILE%\.claude\hooks\claude-taskbar-hook.ps1 (the app embeds this file and writes
 # it there, together with the matching hook entries in %USERPROFILE%\.claude\settings.json).
 # Self-contained: it reads and writes only its own files, writing one small JSON state file

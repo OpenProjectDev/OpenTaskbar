@@ -84,7 +84,7 @@ class _SettingsPageState extends State<SettingsPage> with WindowListener {
     super.initState();
     _status = widget.status;
     if (widget.statusError != null) {
-      _say("Claude Taskbar couldn't be asked: ${widget.statusError}", error: true);
+      _say("OpenTaskbar couldn't be asked: ${widget.statusError}", error: true);
     }
     windowManager.addListener(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
@@ -159,13 +159,13 @@ class _SettingsPageState extends State<SettingsPage> with WindowListener {
 
   void _toggleAutostart() {
     final s = _status;
-    if (s == null) return _say('Autostart is unknown: Claude Taskbar did not answer', error: true);
+    if (s == null) return _say('Autostart is unknown: OpenTaskbar did not answer', error: true);
     _call(() => widget.host.setAutostart(!s.autostart), "Couldn't change autostart");
   }
 
   void _install() {
     final h = _status?.hooks;
-    if (h == null) return _say('The hooks are unknown: Claude Taskbar did not answer', error: true);
+    if (h == null) return _say('The hooks are unknown: OpenTaskbar did not answer', error: true);
     if (h.error != null) return _say(h.error!, error: true);
     if (h.state == HookState.installed) return _say('Nothing to install, the hooks are up to date');
     _call(widget.host.installHooks, "Couldn't install the hooks");
@@ -173,7 +173,7 @@ class _SettingsPageState extends State<SettingsPage> with WindowListener {
 
   void _remove() {
     final h = _status?.hooks;
-    if (h == null) return _say('The hooks are unknown: Claude Taskbar did not answer', error: true);
+    if (h == null) return _say('The hooks are unknown: OpenTaskbar did not answer', error: true);
     if (h.error != null) return _say(h.error!, error: true);
     if (h.state == HookState.notInstalled) return _say('Nothing to remove');
     if (_armed != 'remove') return _arm('remove');
@@ -192,7 +192,7 @@ class _SettingsPageState extends State<SettingsPage> with WindowListener {
     } catch (e) {
       _busy = false;
       setState(() => _armed = null);
-      _say("Couldn't terminate Claude Taskbar: $e", error: true);
+      _say("Couldn't terminate OpenTaskbar: $e", error: true);
     }
   }
 
@@ -339,8 +339,7 @@ class _SettingsPageState extends State<SettingsPage> with WindowListener {
                   title: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Claude', style: textStyle(15, FontWeight.w600, kInk)),
-                      const SizedBox(width: 5),
+                      Text('Open', style: textStyle(15, FontWeight.w600, kInk)),
                       Text('Taskbar', style: textStyle(15, FontWeight.w600, kBlue)),
                     ],
                   ),
@@ -473,7 +472,7 @@ class _SettingsPageState extends State<SettingsPage> with WindowListener {
                         ClipRRect(
                           borderRadius: BorderRadius.circular(side * 225 / 1024),
                           child: Image.asset(
-                            'assets/claudetaskbar-mark.png',
+                            'assets/opentaskbar-mark.png',
                             width: side,
                             height: side,
                             filterQuality: FilterQuality.medium,
@@ -588,7 +587,7 @@ class _SettingsPageState extends State<SettingsPage> with WindowListener {
               ? 'Terminating'
               : terminateArmed
               ? 'Click again to terminate'
-              : 'Terminate Claude Taskbar',
+              : 'Terminate OpenTaskbar',
           color: terminateArmed ? kArmedYellow : kRed,
           textColor: terminateArmed ? onColor(kArmedYellow) : kWhite,
           onTap: _tap('terminate', _terminate),

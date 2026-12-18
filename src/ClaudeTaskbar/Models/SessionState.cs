@@ -9,6 +9,11 @@ namespace ClaudeTaskbar.Models;
 /// </summary>
 public sealed class SessionState
 {
+    // "claude" (hook state files, Claude Code transcripts) or "codex" (CodexSessions). A
+    // Codex session's SessionId carries the provider ("codex:<thread id>") so the two id
+    // spaces can never meet, in the seen marks, the flash and sound caches, or the tab order.
+    public string Provider { get; init; } = "claude";
+
     public required string SessionId { get; init; }
     public required string Cwd { get; init; }
     // start | working | idle | question | error, plus "background", set only by SessionStore
@@ -18,6 +23,10 @@ public sealed class SessionState
     public required string State { get; set; }
     public DateTime UpdatedAtUtc { get; set; } // settable: SessionStore replaces a resumed session's "start" time with its real last activity
     public int ActiveSubagents { get; init; }
+
+    // The provider's own running token total, when it records one (Codex's token_count).
+    // Null means unknown, and the tooltip shows no line (Claude's comes from its transcript).
+    public long? TokensTotal { get; set; }
     public string? TranscriptPath { get; init; } // real per-session token usage — see TranscriptTokenReader
 
     // Set post-construction by SessionStore.ReadAllWithSeeding to the folder of the open

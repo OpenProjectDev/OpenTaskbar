@@ -32,7 +32,7 @@ Future<UpdateResult> checkLatestRelease(String? currentVersion) async {
       Uri.parse('https://api.github.com/repos/$kGitHubRepo/releases/latest'),
     );
     request.headers
-      ..set(HttpHeaders.userAgentHeader, 'ClaudeTaskbar/${currentVersion ?? 'unknown'}')
+      ..set(HttpHeaders.userAgentHeader, 'OpenTaskbar/${currentVersion ?? 'unknown'}')
       ..set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
     final response = await request.close().timeout(const Duration(seconds: 10));
     final body = await response.transform(utf8.decoder).join();

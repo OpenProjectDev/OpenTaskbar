@@ -1,4 +1,4 @@
-// Claude Taskbar's settings window, a Flutter app of its own beside the
+// OpenTaskbar's settings window, a Flutter app of its own beside the
 // circles app (src/ClaudeTaskbar), which starts it on a right-click on a
 // circle, on a second launch of ClaudeTaskbar.exe, and at its own start when
 // the Claude Code hooks aren't installed. Everything it changes goes through
@@ -41,7 +41,7 @@ Future<void> main(List<String> args) async {
       backgroundColor: kPage,
       titleBarStyle: TitleBarStyle.hidden,
       windowButtonVisibility: false,
-      title: 'Claude Taskbar',
+      title: 'OpenTaskbar',
     ),
   );
   // Frameless: the window is all client area, the page edge to edge, with
@@ -58,7 +58,7 @@ Future<void> main(List<String> args) async {
   runApp(
     WidgetsApp(
       color: kBlue,
-      title: 'Claude Taskbar',
+      title: 'OpenTaskbar',
       debugShowCheckedModeBanner: false,
       textStyle: textStyle(13, FontWeight.w500, kInk),
       pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) =>

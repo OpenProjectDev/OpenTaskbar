@@ -1,8 +1,8 @@
-# Claude Taskbar
+# OpenTaskbar
 
-<img src="icon/claudetaskbar-mark-256.png" width="96" align="right">
+<img src="icon/opentaskbar-mark-256.png" width="96" align="right">
 
-A status light for every Claude Code session you have open in VS Code, drawn inside the Windows 11 taskbar next to the tray. One circle per session, grouped by virtual desktop, so you can see at a glance which session is working, which one finished, and which one is waiting for you.
+A status light for every Claude Code session and Codex thread you have open in VS Code, drawn inside the Windows 11 taskbar next to the tray. One circle per session, grouped by virtual desktop, so you can see at a glance which session is working, which one finished, and which one is waiting for you.
 
 ## What the circles mean
 
@@ -29,7 +29,7 @@ A status light for every Claude Code session you have open in VS Code, drawn ins
 ## Requirements
 
 - Windows 11, with the taskbar on the primary monitor.
-- VS Code with the Claude Code extension, a recent version: built and tested with 2.1.319. It uses hook events such as `StopFailure` and `PostCompact` that older versions may not know. Sessions are found through VS Code's open tabs; terminal-only sessions are not shown.
+- VS Code with the Claude Code extension, a recent version: built and tested with 2.1.319. Codex threads open in the Codex extension (`openai.chatgpt`) are shown too, read from Codex's own files in `~/.codex` with nothing installed into Codex; they show working or finished, with no question, error or subagent states, and terminal and cloud Codex sessions are not shown. It uses hook events such as `StopFailure` and `PostCompact` that older versions may not know. Sessions are found through VS Code's open tabs; terminal-only sessions are not shown.
 - Made for the dark taskbar. On the light one the tooltip adapts, but the white ring is hard to see.
 
 ## Install
@@ -40,7 +40,7 @@ A status light for every Claude Code session you have open in VS Code, drawn ins
 
 Nothing else needs installing: .NET is built into the exe, and the Visual C++ runtime the settings window needs is in its folder.
 
-To open the settings again, right-click any circle, or run `ClaudeTaskbar.exe` again while it is running. **Terminate Claude Taskbar** in the settings window stops it.
+To open the settings again, right-click any circle, or run `ClaudeTaskbar.exe` again while it is running. **Terminate OpenTaskbar** in the settings window stops it.
 
 ## What Install changes
 
