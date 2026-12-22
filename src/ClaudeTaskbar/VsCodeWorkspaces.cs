@@ -58,18 +58,6 @@ public static class VsCodeWorkspaces
         return _index;
     }
 
-    /// <summary>The workspace whose folder is exactly <paramref name="folderPath"/>. If
-    /// several storage entries point at the same folder, the one VS Code wrote most
-    /// recently wins.</summary>
-    public static Workspace? ForFolder(string folderPath)
-    {
-        var target = Normalize(folderPath);
-        return All()
-            .Where(w => string.Equals(Normalize(w.FolderPath), target, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(w => w.DbLastWriteUtc)
-            .FirstOrDefault();
-    }
-
     /// <summary>The workspace an open VS Code window is showing, from its title (VS Code
     /// titles contain the workspace folder's leaf name as one " - "-separated segment — see
     /// VsCodeWindowFinder). Several entries can share a leaf name (stale moved/old

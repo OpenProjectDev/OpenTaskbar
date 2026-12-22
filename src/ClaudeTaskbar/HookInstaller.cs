@@ -54,7 +54,7 @@ public sealed class HookInstaller
 
     public HookInstaller(string? claudeDir = null)
     {
-        ClaudeDir = claudeDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
+        ClaudeDir = claudeDir ?? ClaudeTaskbar.ClaudeDir.Path;
     }
 
     public string Command(string state) =>
@@ -186,15 +186,20 @@ public sealed class HookInstaller
     }
 
     /// <summary>Backs the current file up under a name no earlier backup has (to the
-    /// millisecond, never overwriting one), then replaces it through a temporary file.</summary>
+    /// millisecond, never overwriting one), then replaces it through a temporary file. A
+    /// settings.json that is a symbolic link (dotfiles kept elsewhere) stays one: the file it
+    /// points to is what gets replaced.</summary>
     private void WriteSettings(JsonObject settings)
     {
         Directory.CreateDirectory(ClaudeDir);
         if (File.Exists(SettingsPath))
             File.Copy(SettingsPath, $"{SettingsPath}.bak-claude-taskbar-{DateTime.Now:yyyyMMdd-HHmmss-fff}", overwrite: false);
-        var tmp = SettingsPath + ".tmp";
+        var target = File.Exists(SettingsPath)
+            ? File.ResolveLinkTarget(SettingsPath, returnFinalTarget: true)?.FullName ?? SettingsPath
+            : SettingsPath;
+        var tmp = target + ".tmp";
         File.WriteAllText(tmp, settings.ToJsonString(WriteOptions));
-        File.Move(tmp, SettingsPath, overwrite: true);
+        File.Move(tmp, target, overwrite: true);
     }
 
     public static string EmbeddedScript()

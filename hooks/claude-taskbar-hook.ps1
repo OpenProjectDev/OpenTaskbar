@@ -12,7 +12,9 @@
 #
 # State file: %LOCALAPPDATA%\ClaudeTaskbar\sessions\<session_id>.json
 #   { "sessionId": "...", "cwd": "...", "state": "...", "updatedAt": "<ISO 8601 UTC>",
-#     "activeSubagents": N, "transcriptPath": "..." }
+#     "activeSubagents": N, "transcriptPath": "...", "turnStartedAt": "<ISO 8601 UTC>" }
+# turnStartedAt: when the running turn began ("working"); kept through a question and the
+# subagent counter, null once the turn is over. The app's tooltip shows the running time.
 # "end" deletes the file instead of writing it.
 # "subagent_start"/"subagent_stop" adjust activeSubagents via read-modify-write, leaving
 # the main "state" field untouched (a hover-detail count, not a top-level color).
@@ -51,6 +53,10 @@ if ($State -eq 'end') {
 $cwd = if ($data.cwd) { "$($data.cwd)" } else { (Get-Location).Path }
 $transcriptPath = if ($data.transcript_path) { "$($data.transcript_path)" } else { $null }
 
+function Format-Time($value) {
+    if ($value -is [DateTime]) { $value.ToUniversalTime().ToString('o') } elseif ($value) { "$value" } else { $null }
+}
+
 # Write via a temp file + move so the taskbar app's file watcher never sees a
 # partially-written JSON file.
 $tmp = "$file.tmp"
@@ -83,6 +89,7 @@ if ($State -eq 'subagent_start' -or $State -eq 'subagent_stop') {
         updatedAt       = $updatedAt
         activeSubagents = $newCount
         transcriptPath  = $transcriptPath
+        turnStartedAt   = Format-Time $existing.turnStartedAt
     }
 } else {
     $existingCount = 0
@@ -93,13 +100,15 @@ if ($State -eq 'subagent_start' -or $State -eq 'subagent_stop') {
             if (-not $transcriptPath -and $existing.transcriptPath) { $transcriptPath = "$($existing.transcriptPath)" }
         } catch {}
     }
+    $now = (Get-Date).ToUniversalTime().ToString('o')
     $obj = [ordered]@{
         sessionId       = $sessionId
         cwd             = $cwd
         state           = $State
-        updatedAt       = (Get-Date).ToUniversalTime().ToString('o')
+        updatedAt       = $now
         activeSubagents = $existingCount
         transcriptPath  = $transcriptPath
+        turnStartedAt   = if ($State -eq 'working') { $now } elseif ($State -eq 'question') { Format-Time $existing.turnStartedAt } else { $null }
     }
 }
 

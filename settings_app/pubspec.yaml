@@ -1,7 +1,7 @@
 name: claude_taskbar_settings
 description: "OpenTaskbar's settings window"
 publish_to: 'none'
-version: 0.2.0+10
+version: 0.2.1+11
 
 environment:
   sdk: ^3.13.2

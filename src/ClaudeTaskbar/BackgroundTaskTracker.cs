@@ -22,6 +22,12 @@ namespace ClaudeTaskbar;
 /// command's file is also held, but only during a turn that is already "working".
 /// Known trade-off: a command that never ends, such as a dev server left running, keeps the
 /// session yellow ("background") for as long as it runs. The tooltip says why.
+///
+/// BUG found live, 2026-12-22 (a session with nothing running stayed yellow): stopping a
+/// command (TaskStop) killed Git Bash in the middle of a fork, and the child it had just
+/// created was left behind: one thread, still suspended, no CPU time, no parent. It can never
+/// run or exit by itself, but it inherited the output file and holds it open. So a held file
+/// counts only while some process holding it can run (HasRunnableHolder).
 /// </summary>
 public static class BackgroundTaskTracker
 {
@@ -39,13 +45,13 @@ public static class BackgroundTaskTracker
                 {
                     var id = Path.GetFileNameWithoutExtension(file);
                     if (id.StartsWith('a')) continue;
-                    if (IsHeldForWriting(file)) running.Add(id);
+                    if (IsRunning(file)) running.Add(id);
                 }
             }
             // The files the transcript itself names (they can sit under another session id's
             // folder), then the running Monitors.
             foreach (var (id, path) in TranscriptTasks.BackgroundOutputs(transcriptPath))
-                if (!running.Contains(id) && File.Exists(path) && IsHeldForWriting(path)) running.Add(id);
+                if (!running.Contains(id) && File.Exists(path) && IsRunning(path)) running.Add(id);
             running.UnionWith(TranscriptTasks.Running(transcriptPath));
             return running.Count;
         }
@@ -79,6 +85,65 @@ public static class BackgroundTaskTracker
             return dir;
         }
         return null;
+    }
+
+    private static bool IsRunning(string path) => IsHeldForWriting(path) && HasRunnableHolder(path);
+
+    private static readonly TimeSpan HolderCacheFor = TimeSpan.FromSeconds(2);
+    private static readonly Dictionary<string, (DateTime At, IReadOnlyList<uint> Pids, bool Runnable)> HolderCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>False only when every process holding the file is known and has all its threads
+    /// suspended. When the holders can't be found out, the held file still counts.
+    ///
+    /// Finding the holders makes Windows walk every open handle on the system (about 55 ms), so
+    /// they are remembered and looked up again only once one of them has exited and none of the
+    /// rest can run. The caller has just seen that the file is still held.</summary>
+    private static bool HasRunnableHolder(string path)
+    {
+        var known = HolderCache.TryGetValue(path, out var c);
+        if (known && DateTime.UtcNow - c.At < HolderCacheFor) return c.Runnable;
+        var pids = known ? c.Pids : Array.Empty<uint>();
+        var runnable = pids.Any(CanRun);
+        if (!runnable && (pids.Count == 0 || !pids.All(IsAlive)))
+        {
+            pids = FileHolders.Of(path) ?? Array.Empty<uint>();
+            runnable = pids.Count == 0 || pids.Any(CanRun);
+        }
+        HolderCache[path] = (DateTime.UtcNow, pids, runnable);
+        return runnable;
+    }
+
+    private static bool IsAlive(uint pid)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static bool CanRun(uint pid) => IsAlive(pid) && !IsSuspended(pid);
+
+    private static bool IsSuspended(uint pid)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            var threads = p.Threads;
+            if (threads.Count == 0) return false;
+            foreach (System.Diagnostics.ProcessThread t in threads)
+                if (t.ThreadState != System.Diagnostics.ThreadState.Wait
+                    || t.WaitReason != System.Diagnostics.ThreadWaitReason.Suspended) return false;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false; // gone since, or not inspectable: no claim that it is suspended
+        }
     }
 
     private static bool IsHeldForWriting(string path)

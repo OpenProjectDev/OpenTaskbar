@@ -37,6 +37,9 @@ namespace ClaudeTaskbar;
 /// report came back inside the SendMessage result (`toolUseResult.inlineHandback`, agent id
 /// in `toolUseResult.pin.id`), with no notification and no status.
 ///
+/// An agent stopped with the TaskStop tool ends with that tool's result and no notification
+/// (2026-12-22, TranscriptTasks.StoppedTask).
+///
 /// The parent transcript can be tens of MB, so notifications are collected incrementally,
 /// scanning only the newly appended tail, the same way LastActivityReader does.
 /// </summary>
@@ -97,6 +100,9 @@ public static class SubagentTracker
             if (line.Contains("<task-id>", StringComparison.Ordinal)) Record(line, notified);
             else if (line.Contains("\"agentId\"", StringComparison.Ordinal)
                   || line.Contains("\"inlineHandback\"", StringComparison.Ordinal)) RecordResult(line, notified);
+            else if (line.Contains("Successfully stopped task", StringComparison.Ordinal)
+                  && TranscriptTasks.StoppedTask(line) is { } stopped
+                  && (!notified.TryGetValue(stopped.Id, out var prev) || stopped.AtUtc > prev)) notified[stopped.Id] = stopped.AtUtc;
         }
 
         Scans[transcriptPath] = (consumed, notified);

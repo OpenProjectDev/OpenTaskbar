@@ -93,6 +93,10 @@ public sealed class SessionStore : IDisposable
                 var activeSubagents = root.TryGetProperty("activeSubagents", out var subEl) && subEl.TryGetInt32(out var n)
                     ? n
                     : 0;
+                var turnStartedAt = root.TryGetProperty("turnStartedAt", out var turnEl)
+                    && turnEl.ValueKind == JsonValueKind.String && turnEl.TryGetDateTime(out var turnDt)
+                    ? turnDt.ToUniversalTime()
+                    : (DateTime?)null;
                 var transcriptPath = root.TryGetProperty("transcriptPath", out var tpEl) ? tpEl.GetString() : null;
 
                 if (string.IsNullOrEmpty(sessionId) || string.IsNullOrEmpty(state)) continue;
@@ -104,6 +108,7 @@ public sealed class SessionStore : IDisposable
                     State = state,
                     UpdatedAtUtc = updatedAt,
                     ActiveSubagents = activeSubagents,
+                    TurnStartedAtUtc = turnStartedAt,
                     TranscriptPath = transcriptPath,
                 });
             }
@@ -166,6 +171,7 @@ public sealed class SessionStore : IDisposable
                 ApplyRunningSubagents(s);
                 ApplySeen(s);
                 s.WindowHandle = w.Hwnd;
+                s.WindowTabs = w.Tabs;
                 s.IsOpenAsTab = true;
                 if (w.Tabs.TitlesBySessionId.TryGetValue(sessionId, out var title)) s.TabTitle = title;
                 sessions.Add(s);
@@ -217,6 +223,7 @@ public sealed class SessionStore : IDisposable
         if (window == null) return;
         s.CanonicalCwd = window.Workspace.FolderPath;
         s.WindowHandle = window.Hwnd;
+        s.WindowTabs = window.Tabs;
     }
 
     /// <summary>Grace a session that isn't (yet) in its window's saved tab list gets, for a
@@ -295,6 +302,7 @@ public sealed class SessionStore : IDisposable
         if (window == null) return;
         s.CanonicalCwd = window.Workspace.FolderPath;
         s.WindowHandle = window.Hwnd;
+        s.WindowTabs = window.Tabs;
     }
 
     /// <summary>The question hook fires when Claude asks something, but answering it (or

@@ -39,9 +39,17 @@ public static class SeenSessions
         }
     }
 
-    public static bool Contains(string sessionId) => Ids.Contains(sessionId);
+    // Read by the session reader's thread, set by a double-click on the window's.
+    private static readonly object Gate = new();
+
+    public static bool Contains(string sessionId) { lock (Gate) return Ids.Contains(sessionId); }
 
     public static void Set(string sessionId, bool seen)
+    {
+        lock (Gate) SetLocked(sessionId, seen);
+    }
+
+    private static void SetLocked(string sessionId, bool seen)
     {
         if (seen ? !Ids.Add(sessionId) : !Ids.Remove(sessionId)) return; // no change
         try

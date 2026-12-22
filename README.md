@@ -16,9 +16,9 @@ A status light for every Claude Code session and Codex thread you have open in V
 | Blue | Finished longer ago |
 | Grey | An empty virtual desktop, or a session you marked as seen |
 
-- Sessions on the same virtual desktop sit together in a capsule. A white ring marks the current desktop, and the focused session in it when that is known.
+- Sessions on the same virtual desktop sit together in a capsule. A ring marks the current desktop, and the focused session in it when that is known.
 - When a session finishes, its circle pulses for about 10 seconds. Sounds play when a session finishes, when one stops with an error, and when a finished one turns from green to blue; they come from your Windows sound scheme, except the last, and are played at full volume. There is no setting to turn them off yet.
-- Hover a circle for the chat's title, its state, its token count and any running subagents or background commands.
+- Hover a circle for the chat's title, its state, how long the turn has been running, its token count and any running subagents or background commands.
 
 | Mouse | Does |
 |---|---|
@@ -29,8 +29,7 @@ A status light for every Claude Code session and Codex thread you have open in V
 ## Requirements
 
 - Windows 11, with the taskbar on the primary monitor.
-- VS Code with the Claude Code extension, a recent version: built and tested with 2.1.319. Codex threads open in the Codex extension (`openai.chatgpt`) are shown too, read from Codex's own files in `~/.codex` with nothing installed into Codex; they show working or finished, with no question, error or subagent states, and terminal and cloud Codex sessions are not shown. It uses hook events such as `StopFailure` and `PostCompact` that older versions may not know. Sessions are found through VS Code's open tabs; terminal-only sessions are not shown.
-- Made for the dark taskbar. On the light one the tooltip adapts, but the white ring is hard to see.
+- VS Code with the Claude Code extension, a recent version: built and tested with 2.1.354. Codex threads open in the Codex extension (`openai.chatgpt`) are shown too, read from Codex's own files in `~/.codex` with nothing installed into Codex; they show working or finished, with no question, error or subagent states, and terminal and cloud Codex sessions are not shown. It uses hook events such as `StopFailure` and `PostCompact` that older versions may not know. Sessions are found through VS Code's open tabs; terminal-only sessions are not shown.
 
 ## Install
 
@@ -47,7 +46,7 @@ To open the settings again, right-click any circle, or run `ClaudeTaskbar.exe` a
 The app needs Claude Code to report each session's state, through [hooks](https://code.claude.com/docs/en/hooks):
 
 - It writes `%USERPROFILE%\.claude\hooks\claude-taskbar-hook.ps1`.
-- It adds one entry per event it needs to `%USERPROFILE%\.claude\settings.json`, beside your own hooks, which it never changes. Before writing, it saves a copy as `settings.json.bak-claude-taskbar-<date>-<time>`. It changes nothing in a `settings.json` that isn't plain JSON (comments and trailing commas count) or whose `hooks` aren't in the shape Claude Code reads, and says so instead.
+- It adds one entry per event it needs to `%USERPROFILE%\.claude\settings.json`, beside your own hooks, which it never changes. If you moved Claude Code's folder with `CLAUDE_CONFIG_DIR`, it uses that one. Before writing, it saves a copy as `settings.json.bak-claude-taskbar-<date>-<time>`. It changes nothing in a `settings.json` that isn't plain JSON (comments and trailing commas count) or whose `hooks` aren't in the shape Claude Code reads, and says so instead.
 - Each hook runs `powershell -NoProfile -ExecutionPolicy Bypass -File <that script>`, which writes the session's state to `%LOCALAPPDATA%\ClaudeTaskbar\sessions\`.
 
 **Remove** takes out only the entries it added, and the script; `settings.json` is backed up and rewritten only if it had any.

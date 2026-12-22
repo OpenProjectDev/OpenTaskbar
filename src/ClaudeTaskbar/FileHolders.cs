@@ -1,76 +1,82 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace ClaudeTaskbar;
 
 /// <summary>
-/// Which processes have a file open, by the Windows Restart Manager (documented:
-/// RmStartSession, RmRegisterResources, RmGetList in rstrtmgr.dll). Unlike probing the file
-/// by opening it with a restrictive share mode, this opens nothing on the file, so it can't
-/// make the real holder's own open fail in the instant the probe runs. Used for Codex's
-/// thread-writer locks, which belong to Codex.
+/// Which processes have a file open, asked of the file system itself: NtQueryInformationFile
+/// with FileProcessIdsUsingFileInformation (listed in Microsoft's FILE_INFORMATION_CLASS
+/// reference). The handle asks for FILE_READ_ATTRIBUTES only, which takes no part in sharing
+/// checks, so unlike probing the file with a restrictive share mode it can't make the real
+/// holder's own open fail in the instant it runs. Used for Codex's thread-writer locks, which
+/// belong to Codex, and for background commands' output files.
+///
+/// It replaced the Restart Manager (rstrtmgr.dll) on 2026-12-22: that answered the same
+/// question at about 188 ms of CPU per held file, every couple of seconds.
 /// </summary>
 public static class FileHolders
 {
-    private const int ErrorMoreData = 234;
+    private const uint FileReadAttributes = 0x80;
+    private const uint ShareAll = 0x7;
+    private const uint OpenExisting = 3;
+    private const int FileProcessIdsUsingFileInformation = 47;
+    private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct RmUniqueProcess
+    private struct IoStatusBlock
     {
-        public uint ProcessId;
-        public System.Runtime.InteropServices.ComTypes.FILETIME ProcessStartTime;
+        public IntPtr Status;
+        public IntPtr Information;
     }
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct RmProcessInfo
-    {
-        public RmUniqueProcess Process;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string AppName;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string ServiceShortName;
-        public int ApplicationType;
-        public uint AppStatus;
-        public uint TsSessionId;
-        [MarshalAs(UnmanagedType.Bool)] public bool Restartable;
-    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security,
+        uint disposition, uint flags, IntPtr template);
 
-    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
-    private static extern int RmStartSession(out uint session, int flags, System.Text.StringBuilder sessionKey);
-
-    [DllImport("rstrtmgr.dll")]
-    private static extern int RmEndSession(uint session);
-
-    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
-    private static extern int RmRegisterResources(uint session, uint files, string[] fileNames,
-        uint apps, IntPtr applications, uint services, string[]? serviceNames);
-
-    [DllImport("rstrtmgr.dll")]
-    private static extern int RmGetList(uint session, out uint needed, ref uint count,
-        [In, Out] RmProcessInfo[]? info, out uint rebootReasons);
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationFile(SafeFileHandle file, out IoStatusBlock status,
+        IntPtr buffer, uint length, int informationClass);
 
     /// <summary>The ids of the processes that have <paramref name="path"/> open, empty when
-    /// none, or null when the question couldn't be answered (never taken for "free").</summary>
+    /// none, or null when the question couldn't be answered (never taken for "free"). This
+    /// process is left out: the handle that asks is its own.</summary>
     public static IReadOnlyList<uint>? Of(string path)
     {
-        var key = new System.Text.StringBuilder(33);
-        if (RmStartSession(out var session, 0, key) != 0) return null;
-        try
+        using var file = CreateFileW(path, FileReadAttributes, ShareAll, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+        if (file.IsInvalid)
         {
-            if (RmRegisterResources(session, 1, new[] { path }, 0, IntPtr.Zero, 0, null) != 0) return null;
-            uint count = 0;
-            var rc = RmGetList(session, out var needed, ref count, null, out _);
-            if (rc == 0) return Array.Empty<uint>();
-            if (rc != ErrorMoreData) return null;
-            var info = new RmProcessInfo[needed];
-            count = needed;
-            if (RmGetList(session, out _, ref count, info, out _) != 0) return null;
-            return info.Take((int)count).Select(i => i.Process.ProcessId).ToList();
-        }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or MarshalDirectiveException)
-        {
+            DiagLog.Write($"holders: can't open {path}: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
             return null;
         }
-        finally
+        for (var size = 1024; size <= 1 << 20; size *= 4)
         {
-            RmEndSession(session);
+            var buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                // FILE_PROCESS_IDS_USING_FILE_INFORMATION: a ULONG count, then that many
+                // ULONG_PTR process ids, aligned to their own size.
+                var rc = NtQueryInformationFile(file, out _, buffer, (uint)size, FileProcessIdsUsingFileInformation);
+                if (rc == StatusInfoLengthMismatch) continue;
+                if (rc != 0)
+                {
+                    DiagLog.Write($"holders: query failed for {path}: 0x{rc:X8}");
+                    return null;
+                }
+                var count = Marshal.ReadInt32(buffer);
+                var ids = new List<uint>(count);
+                for (var i = 0; i < count; i++)
+                {
+                    var pid = (uint)Marshal.ReadIntPtr(buffer, IntPtr.Size * (i + 1)).ToInt64();
+                    if (pid != Environment.ProcessId) ids.Add(pid);
+                }
+                return ids;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
         }
+        return null;
     }
 }

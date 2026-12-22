@@ -22,14 +22,21 @@ public sealed class TooltipWindow
     private const int PaddingX = 10;
     private const int PaddingY = 8;
 
+    // Sizes here are at the 175% scale they were chosen on; ShowAt gets the display's own
+    // scale relative to that (see TaskbarWindow.UpdateScale).
+    //
     // GraphicsUnit.Pixel makes this a literal physical-pixel em size regardless of DPI —
     // the process is per-monitor-DPI-aware and all our coordinates are already physical,
     // so this stays consistent with everything else. History: -13 (GDI CreateFont, a
     // different unit) was far too small -> 22px too big -> 15px -> 18px, settled in use.
-    private static readonly Font TextFont = new("Segoe UI", 18f, FontStyle.Regular, GraphicsUnit.Pixel);
+    private const float FontPixels = 18f;
+    private const float MinFontPixels = 12f; // Windows' own small text at 100%: below it, unreadable
+    private Font _font = new("Segoe UI", FontPixels, FontStyle.Regular, GraphicsUnit.Pixel);
+    private float _scale = 1f;
     private static readonly Bitmap MeasureBitmap = new(1, 1);
     private static readonly Graphics MeasureGraphics = Graphics.FromImage(MeasureBitmap);
-    private static readonly int LineHeight = (int)Math.Ceiling(TextFont.GetHeight(MeasureGraphics)) + 2;
+    private int LineHeight => (int)Math.Ceiling(_font.GetHeight(MeasureGraphics)) + 2;
+    private int Scaled(int v) => (int)Math.Round(v * _scale);
 
     private readonly LayeredBitmapRenderer _renderer = new();
     private IntPtr _hwnd;
@@ -64,23 +71,38 @@ public sealed class TooltipWindow
         Win32.SetWindowLong(_hwnd, Win32.GWL_EXSTYLE, exStyle | (int)Win32.WS_EX_LAYERED);
     }
 
-    /// <summary>Show (or reposition/re-text, if already visible) above the given anchor
-    /// point (typically the hovered circle's top-center, in screen coordinates).
+    /// <summary>Show (or reposition/re-text, if already visible) centred over
+    /// <paramref name="anchorX"/>, clear of the taskbar's own rectangle: above it, or below it
+    /// when the taskbar is at the top of the screen.
+    ///
+    /// BUG found live, 2026-12-22 (the last line was hidden under the taskbar): the tooltip
+    /// used to end just above the circle, so it overlapped the taskbar's upper part, and the
+    /// taskbar, itself topmost, could come out on top. Not overlapping it takes z-order out
+    /// of it.
+    ///
     /// <paramref name="background"/> is the taskbar's own live-sampled background color
     /// (see TaskbarWindow.SampleTaskbarBackground) — a fully transparent background was
     /// tried per earlier feedback and didn't read well; matching the real taskbar color
     /// instead keeps the tooltip readable while still looking like part of the taskbar
     /// rather than a mismatched box.</summary>
-    public void ShowAt(int anchorX, int anchorTopY, string[] lines, Color background)
+    internal void ShowAt(int anchorX, Win32.RECT taskbar, string[] lines, Color background, float scale)
     {
         EnsureCreated();
+        if (scale != _scale)
+        {
+            _scale = scale;
+            _font.Dispose();
+            _font = new Font("Segoe UI", Math.Max(MinFontPixels, FontPixels * scale), FontStyle.Regular, GraphicsUnit.Pixel);
+        }
         _lines = lines;
         _background = background;
 
-        var width = MeasureWidth(lines) + PaddingX * 2;
-        var height = lines.Length * LineHeight + PaddingY * 2;
-        var x = anchorX - width / 2;
-        var y = anchorTopY - height - 6; // just above the anchor, small gap
+        var width = MeasureWidth(lines) + Scaled(PaddingX) * 2;
+        var height = lines.Length * LineHeight + Scaled(PaddingY) * 2;
+        var gap = Scaled(6);
+        var x = Math.Max(taskbar.Left, Math.Min(anchorX - width / 2, taskbar.Right - width));
+        var y = taskbar.Top - height - gap;
+        if (y < 0) y = taskbar.Bottom + gap;
 
         Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, x, y, width, height,
             Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
@@ -117,8 +139,10 @@ public sealed class TooltipWindow
     /// avg-glyph-width heuristic — needed anyway once the font size changed, and more
     /// accurate for the transparent background where a too-narrow box would clip text
     /// with no panel edge to visually mask it.</summary>
-    private static int MeasureWidth(string[] lines) =>
-        Math.Max(60, (int)Math.Ceiling(lines.Length == 0 ? 0 : lines.Max(l => MeasureGraphics.MeasureString(l, TextFont).Width)));
+    private int MeasureWidth(string[] lines) =>
+        Math.Max(60, (int)Math.Ceiling(lines.Length == 0 ? 0 : lines.Max(l => MeasureGraphics.MeasureString(l, _font).Width)));
+
+    public static bool IsLight(Color c) => 0.299 * c.R + 0.587 * c.G + 0.114 * c.B > 140;
 
     private void Draw(int width, int height, int screenX, int screenY)
     {
@@ -129,11 +153,10 @@ public sealed class TooltipWindow
         }
         // Light text on a dark taskbar, dark text on a light one (Windows' light theme
         // samples near-white, where fixed light text could not be read).
-        var light = (0.299 * _background.R + 0.587 * _background.G + 0.114 * _background.B) > 140;
-        using var brush = new SolidBrush(light ? Color.FromArgb(28, 28, 28) : Color.FromArgb(235, 235, 235));
+        using var brush = new SolidBrush(IsLight(_background) ? Color.FromArgb(28, 28, 28) : Color.FromArgb(235, 235, 235));
         for (var i = 0; i < _lines.Length; i++)
         {
-            g.DrawString(_lines[i], TextFont, brush, PaddingX, PaddingY + i * LineHeight);
+            g.DrawString(_lines[i], _font, brush, Scaled(PaddingX), Scaled(PaddingY) + i * LineHeight);
         }
         _renderer.Present(_hwnd, screenX, screenY);
     }

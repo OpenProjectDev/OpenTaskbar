@@ -24,6 +24,10 @@ public sealed class SessionState
     public DateTime UpdatedAtUtc { get; set; } // settable: SessionStore replaces a resumed session's "start" time with its real last activity
     public int ActiveSubagents { get; init; }
 
+    // When the turn that is running began, from the hook (UserPromptSubmit). Null when no turn
+    // is running or the installed hook script is older than the field.
+    public DateTime? TurnStartedAtUtc { get; init; }
+
     // The provider's own running token total, when it records one (Codex's token_count).
     // Null means unknown, and the tooltip shows no line (Claude's comes from its transcript).
     public long? TokensTotal { get; set; }
@@ -40,6 +44,9 @@ public sealed class SessionState
     // workspace folder). Null if no open window was matched; callers then fall back to
     // title matching on ProjectName.
     public IntPtr? WindowHandle { get; set; }
+
+    // That window's saved tab list (order and focus), for laying out a capsule.
+    public VsCodeEditorStateReader.TabInfo? WindowTabs { get; set; }
 
     // True if VS Code's own saved tab list shows this session as an editor tab (see
     // VsCodeEditorStateReader). Clicking a circle only deep-links to the tab when this is set

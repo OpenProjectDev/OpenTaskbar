@@ -34,25 +34,33 @@ namespace ClaudeTaskbar;
 public sealed class TaskbarWindow
 {
     private const string ClassName = "ClaudeTaskbarWndClass";
-    private const int CircleDiameter = 19; // was 21; 10% smaller per feedback (21 * 0.9 ~= 19)
-    private const int Gap = 12; // 6 * 2, per feedback
-    private const int Padding = 8;
-    private const int WindowHeight = 32; // was 24; grown to fit the larger circle with margin
-    private const int VerticalNudge = 2; // was 4 (overcorrected from an earlier "too high"
+    // Every size is in pixels at 175% (168 dpi), the display they were tuned on, and scaled to
+    // the taskbar's own dpi: at 175% they are exactly these numbers.
+    private const float DesignDpi = 168f;
+    private float _scale = 1f;
+    private int Scaled(int v) => (int)Math.Round(v * _scale);
+
+    private int CircleDiameter => Scaled(19); // was 21; 10% smaller per feedback (21 * 0.9 ~= 19)
+    private int Gap => Scaled(12); // 6 * 2, per feedback
+    private int Padding => Scaled(8);
+    private int WindowHeight => Scaled(32); // was 24; grown to fit the larger circle with margin
+    private int VerticalNudge => Scaled(2); // was 4 (overcorrected from an earlier "too high"
                                           // complaint) — feedback said still "a tiny tiny bit
                                           // low", so nudged back up slightly rather than swung hard
-    private const int TrayMargin = 6; // gap left of whatever we anchor to
+    private int TrayMargin => Scaled(6); // gap left of whatever we anchor to
 
     // Capsule geometry — purely decorative outward padding around a contiguous run
     // of circles that already sit at their normal position/Gap (see class remarks). Never
     // used to compute circle position, only the background pill's own bounding box.
-    private const int CapsulePadX = 6;
-    private const int CapsulePadY = 5;
+    private int CapsulePadX => Scaled(6);
+    private int CapsulePadY => Scaled(5);
 
     private readonly Win32.WndProc _wndProcDelegate; // kept alive: prevents the marshaled callback from being GC'd
     private readonly Win32.WinEventProc _winEventProcDelegate; // kept alive, same reason
     private IntPtr _winEventHook;
     private readonly SessionStore _store;
+    private readonly AutoResetEvent _readWanted = new(false); // see ReadSessionsLoop
+    private volatile List<SessionState>? _latestRead;
     private readonly TooltipWindow _tooltip = new();
     private readonly LayeredBitmapRenderer _renderer = new();
     private IntPtr _hwnd; // hidden controller window — see Run
@@ -72,8 +80,8 @@ public sealed class TaskbarWindow
         _store.Changed += () =>
         {
             // FileSystemWatcher events fire on a background thread — never touch the
-            // window/GDI from there. Hop to the message loop via PostMessage instead.
-            if (_hwnd != IntPtr.Zero) Win32.PostMessage(_hwnd, Win32.WM_APP_REPAINT, IntPtr.Zero, IntPtr.Zero);
+            // window/GDI from there. The reader's thread does the work and posts the result.
+            _readWanted.Set();
         };
     }
 
@@ -113,6 +121,8 @@ public sealed class TaskbarWindow
         };
         Win32.RegisterClassEx(ref wc);
 
+        UpdateScale();
+        // This first read is on this thread: no window exists yet, so nothing waits on it.
         _sessions = _store.ReadAllWithSeeding();
         SessionSoundNotifier.NotifyTransitions(_sessions); // establishes the baseline; see WM_TIMER for the real per-tick check
         _slots = BuildSlots(_sessions);
@@ -131,6 +141,7 @@ public sealed class TaskbarWindow
         _circles = new TaskbarEmbeddedWindow(_hwnd, "OpenTaskbar", HandleCirclesMessage);
 
         Reflow(); // creates/embeds the circles window, positions it and pushes the first frame
+        new Thread(ReadSessionsLoop) { IsBackground = true, Name = "session reader" }.Start();
 
         // Reposition/redraw periodically: the taskbar rect can change (DPI/monitor change,
         // tray icon count change, taskbar auto-hide), and this is also what re-creates the
@@ -189,13 +200,19 @@ public sealed class TaskbarWindow
             case Win32.WM_TIMER when wParam == TabLinkTimerId:
                 TickPendingTabLink();
                 return IntPtr.Zero;
-            case Win32.WM_APP_REPAINT:
             case Win32.WM_TIMER:
                 // The timer also re-reads sessions (not just repositions): VS Code's own tab
                 // list isn't covered by the FileSystemWatcher on our sessions directory, so
                 // this is what picks up sessions that haven't fired one of our hooks yet.
-                RefreshSessions();
+                _readWanted.Set();
                 Reflow();
+                return IntPtr.Zero;
+            case Win32.WM_APP_SESSIONS:
+                ApplySessions();
+                Reflow();
+                return IntPtr.Zero;
+            case Win32.WM_APP_REPAINT: // a token count finished (BuildSessionTooltipLines)
+                RefreshTooltip();
                 return IntPtr.Zero;
             case Win32.WM_DESTROY:
                 if (_winEventHook != IntPtr.Zero) Win32.UnhookWinEvent(_winEventHook);
@@ -268,6 +285,7 @@ public sealed class TaskbarWindow
         // SHAppBarMessage(ABM_GETSTATE) & ABS_AUTOHIDE (declared in Win32.cs) and call
         // _circles.SetVisible(false).
 
+        UpdateScale();
         _currentWidth = ComputeWidth(_slots);
         var (x, y) = ComputePosition(_currentWidth);
 
@@ -286,6 +304,7 @@ public sealed class TaskbarWindow
         // The tooltip is still a floating topmost popup; anything else re-asserting topmost
         // can push it down (see TooltipWindow.ReassertTopmostIfVisible) — reclaim it every
         // tick so it never gets visibly cut through.
+        RefreshTooltip();
         _tooltip.ReassertTopmostIfVisible();
 
         Draw();
@@ -323,7 +342,7 @@ public sealed class TaskbarWindow
         _circles.Present(_renderer);
     }
 
-    private static void DrawCircle(Graphics g, CircleColor color, int x, int y, bool ring, float pulse = 0)
+    private void DrawCircle(Graphics g, CircleColor color, int x, int y, bool ring, float pulse = 0)
     {
         var fill = ToColor(color);
         if (pulse > 0)
@@ -331,7 +350,7 @@ public sealed class TaskbarWindow
             // Flash (see StartFlash): a soft halo of the circle's own colour swells around it
             // while the fill brightens toward white, both following the same pulse. The halo
             // stays inside the window's 32px height (19px circle + up to 12px).
-            var halo = CircleDiameter + 2 + 10 * pulse;
+            var halo = CircleDiameter + (2 + 10 * pulse) * _scale;
             using var haloBrush = new SolidBrush(Color.FromArgb((int)(170 * pulse), fill));
             g.FillEllipse(haloBrush, x + CircleDiameter / 2f - halo / 2, y + CircleDiameter / 2f - halo / 2, halo, halo);
             fill = Lerp(fill, Color.White, 0.55f * pulse);
@@ -358,11 +377,34 @@ public sealed class TaskbarWindow
     private const double FlashHz = 2.5;
     private readonly Dictionary<string, DateTime> _flashStartedUtc = new();
 
-    /// <summary>Re-reads sessions, plays transition sounds and starts flashes for sessions
-    /// that just finished, then rebuilds the slots.</summary>
-    private void RefreshSessions()
+    /// <summary>Reads the sessions each time one is wanted (every tick, and when a state file
+    /// changes) and posts the result to the window. On its own thread because the reading
+    /// opens transcripts, VS Code's databases and Codex's files, and the circles are a child
+    /// of the taskbar: a slow read on their thread would hold up the taskbar's own input.
+    /// Wants that arrive during a read become one more read after it.</summary>
+    private void ReadSessionsLoop()
     {
-        _sessions = _store.ReadAllWithSeeding();
+        while (_readWanted.WaitOne())
+        {
+            try
+            {
+                _latestRead = _store.ReadAllWithSeeding();
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Write($"sessions: read failed: {ex.GetType().Name}: {ex.Message}");
+                continue;
+            }
+            Win32.PostMessage(_hwnd, Win32.WM_APP_SESSIONS, IntPtr.Zero, IntPtr.Zero);
+        }
+    }
+
+    /// <summary>Takes the latest read, plays transition sounds and starts flashes for sessions
+    /// that just finished, then rebuilds the slots.</summary>
+    private void ApplySessions()
+    {
+        if (_latestRead is not { } read) return;
+        _sessions = read;
         foreach (var id in SessionSoundNotifier.NotifyTransitions(_sessions)) StartFlash(id);
         _slots = BuildSlots(_sessions);
     }
@@ -429,7 +471,9 @@ public sealed class TaskbarWindow
         var capsuleH = CircleDiameter + CapsulePadY * 2;
         var radius = capsuleH / 2f; // half-height radius on both ends = a pill shape, any group size
 
-        var fill = Lighten(_lastSampledBackground, 20);
+        // Darker instead on a light taskbar, where there is no room to go lighter.
+        var step = TooltipWindow.IsLight(_lastSampledBackground) ? -20 : 20;
+        var fill = Shift(_lastSampledBackground, step);
         using (var brush = new SolidBrush(fill))
         using (var path = RoundedRectPath(capsuleX, capsuleY, capsuleW, capsuleH, radius))
         {
@@ -441,7 +485,7 @@ public sealed class TaskbarWindow
         // — ring the pill itself instead of guessing a member.
         if (ringWholeGroup)
         {
-            using var ringPen = new Pen(Color.White, RingWidth);
+            using var ringPen = new Pen(RingColor, RingWidth);
             var inset = ringPen.Width / 2f;
             using var ringPath = RoundedRectPath(capsuleX - inset, capsuleY - inset, capsuleW + ringPen.Width, capsuleH + ringPen.Width, radius + inset);
             g.DrawPath(ringPen, ringPath);
@@ -450,14 +494,17 @@ public sealed class TaskbarWindow
 
     // Ring stroke width — was 2f, then 3f ("a bit thicker"), now 2f again ("can afford to
     // be a little thinner too", after seeing it on the capsule as well as lone circles).
-    private const float RingWidth = 2f;
+    private float RingWidth => Math.Max(1f, 2f * _scale);
+
+    /// <summary>White, or near-black on a light taskbar, where white can't be seen.</summary>
+    private Color RingColor => TooltipWindow.IsLight(_lastSampledBackground) ? Color.FromArgb(28, 28, 28) : Color.White;
 
     /// <summary>A ring drawn around a circle's own bounding box, outset by the pen's half-
     /// width so the stroke lands entirely outside the fill rather than eating into it
     /// (feedback: "the border takes up space from the actual circle's coloring").</summary>
-    private static void DrawEllipseRing(Graphics g, float x, float y, float w, float h)
+    private void DrawEllipseRing(Graphics g, float x, float y, float w, float h)
     {
-        using var ringPen = new Pen(Color.White, RingWidth);
+        using var ringPen = new Pen(RingColor, RingWidth);
         var inset = ringPen.Width / 2f;
         g.DrawEllipse(ringPen, x - inset, y - inset, w + ringPen.Width, h + ringPen.Width);
     }
@@ -474,8 +521,8 @@ public sealed class TaskbarWindow
         return path;
     }
 
-    private static Color Lighten(Color c, int amount) =>
-        Color.FromArgb(Math.Min(255, c.R + amount), Math.Min(255, c.G + amount), Math.Min(255, c.B + amount));
+    private static Color Shift(Color c, int amount) => Color.FromArgb(
+        Math.Clamp(c.R + amount, 0, 255), Math.Clamp(c.G + amount, 0, 255), Math.Clamp(c.B + amount, 0, 255));
 
     internal static Color ToColor(CircleColor color) => color switch
     {
@@ -532,6 +579,7 @@ public sealed class TaskbarWindow
         if (!File.Exists(SettingsExe))
         {
             DiagLog.Write($"settings: {SettingsExe} is missing");
+            ShowError($"The settings window can't open. This file is missing:\n{SettingsExe}");
             return;
         }
         try
@@ -546,7 +594,26 @@ public sealed class TaskbarWindow
         catch (Exception ex)
         {
             DiagLog.Write($"settings: couldn't start {SettingsExe}: {ex.GetType().Name}: {ex.Message}");
+            ShowError($"The settings window can't open: {ex.Message}\n{SettingsExe}");
         }
+    }
+
+    private int _errorShown;
+
+    /// <summary>A message box on its own thread, so the circles keep running behind it; one
+    /// at a time.</summary>
+    private void ShowError(string text)
+    {
+        if (Interlocked.Exchange(ref _errorShown, 1) == 1) return;
+        var thread = new Thread(() =>
+        {
+            System.Windows.Forms.MessageBox.Show(text, "OpenTaskbar", System.Windows.Forms.MessageBoxButtons.OK,
+                System.Windows.Forms.MessageBoxIcon.Error, System.Windows.Forms.MessageBoxDefaultButton.Button1,
+                System.Windows.Forms.MessageBoxOptions.DefaultDesktopOnly);
+            Interlocked.Exchange(ref _errorShown, 0);
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
     }
 
     /// <summary>Brings the open settings window to the front. Windows may refuse this process
@@ -590,13 +657,31 @@ public sealed class TaskbarWindow
             return;
         }
 
-        var lines = BuildTooltipLines(_slots[i]);
-        Win32.GetWindowRect(hWnd, out var winRect);
-        var circleCenterX = winRect.Left + SlotCenterX(i);
-        _tooltip.ShowAt(circleCenterX, winRect.Top, lines.ToArray(), _lastSampledBackground);
+        _tooltipLines = Array.Empty<string>();
+        RefreshTooltip();
     }
 
-    private static List<string> BuildTooltipLines(CircleSlot slot)
+    private string[] _tooltipLines = Array.Empty<string>();
+
+    /// <summary>Shows the hovered circle's lines, or updates them when they changed: the state
+    /// moves on, and the token count arrives after the first hover, while the mouse rests.</summary>
+    private void RefreshTooltip()
+    {
+        if (_hoveredIndex is not { } i) return;
+        if (i >= _slots.Count || GetTaskbarRect() is not { } taskbar)
+        {
+            _hoveredIndex = null;
+            _tooltip.Hide();
+            return;
+        }
+        var lines = BuildTooltipLines(_slots[i]).ToArray();
+        if (lines.SequenceEqual(_tooltipLines)) return;
+        _tooltipLines = lines;
+        Win32.GetWindowRect(_circles.Hwnd, out var winRect);
+        _tooltip.ShowAt(winRect.Left + SlotCenterX(i), taskbar, lines, _lastSampledBackground, _scale);
+    }
+
+    private List<string> BuildTooltipLines(CircleSlot slot)
     {
         if (slot.Kind == SlotKind.Grey)
         {
@@ -616,7 +701,7 @@ public sealed class TaskbarWindow
         return lines;
     }
 
-    private static List<string> BuildSessionTooltipLines(SessionState s)
+    private List<string> BuildSessionTooltipLines(SessionState s)
     {
         // The tab's own title (the chat's name) first: with one window per desktop the
         // project name just repeats the desktop's. Project name only when VS Code has no
@@ -631,8 +716,9 @@ public sealed class TaskbarWindow
             if (s.TokensTotal.HasValue) lines.Add($"{TranscriptTokenReader.Format(s.TokensTotal.Value)} tokens used");
             return lines;
         }
-        var duration = TaskStartReader.GetRunningDuration(s.SessionId);
-        if (duration.HasValue) lines.Add($"Running {FormatDuration(duration.Value)}");
+        // Only while the turn itself runs: afterwards the hook's file has no start time.
+        if (s.State is "working" or "question" && s.TurnStartedAtUtc is { } started && DateTime.UtcNow >= started)
+            lines.Add($"Running {FormatDuration(DateTime.UtcNow - started)}");
         // From Claude Code's own subagent transcripts (SubagentTracker), not the hook's
         // start/stop counter, which was never verified and doesn't drive the colour.
         if (s.IsSeen) lines.Add("Marked as seen");
@@ -640,7 +726,8 @@ public sealed class TaskbarWindow
         if (s.RunningBackgroundCommands > 0) lines.Add($"{s.RunningBackgroundCommands} background command{(s.RunningBackgroundCommands == 1 ? "" : "s")} running");
         // Raw token count, not a "% of quota" bar — see TranscriptTokenReader's
         // header comment for why a real progress bar isn't honestly buildable here.
-        var tokens = TranscriptTokenReader.GetTotalTokens(s.TranscriptPath);
+        var tokens = TranscriptTokenReader.GetTotalTokens(s.TranscriptPath,
+            () => Win32.PostMessage(_hwnd, Win32.WM_APP_REPAINT, IntPtr.Zero, IntPtr.Zero));
         if (tokens.HasValue) lines.Add($"{TranscriptTokenReader.Format(tokens.Value)} tokens used");
         return lines;
     }
@@ -695,10 +782,11 @@ public sealed class TaskbarWindow
             return;
         }
         DiagLog.Write($"double-click: {s.SessionId[..8]} seen={!s.IsSeen} ({Environment.TickCount64})");
+        s.IsSeen = !s.IsSeen; // shown at once; the next read says the same
 
         _hoveredIndex = null; // tooltip text changes; rebuild it on the next mouse move
         _tooltip.Hide();
-        RefreshSessions();
+        _readWanted.Set();
         Reflow();
     }
 
@@ -898,8 +986,7 @@ public sealed class TaskbarWindow
             // just not necessarily the real visual order) and GetForegroundWindow-based
             // focus (can't distinguish sessions sharing one VS Code window) if the vscdb
             // read fails for any reason — never guessed, never crashes.
-            var workspacePath = group[0].CanonicalCwd ?? group[0].Cwd;
-            var tabInfo = VsCodeEditorStateReader.TryGetTabInfoForFolder(workspacePath);
+            var tabInfo = group[0].WindowTabs;
 
             List<SessionState> ordered;
             if (tabInfo != null)
@@ -1054,7 +1141,7 @@ public sealed class TaskbarWindow
     /// (TrafficMonitor or the tray) — rather than assuming a color, so the tooltip
     /// background always matches the taskbar's real current color/theme (dark, light, or
     /// any future Windows redesign) without hardcoding or guessing it.</summary>
-    private static Color SampleTaskbarBackground(int ourWindowRight)
+    private Color SampleTaskbarBackground(int ourWindowRight)
     {
         var taskbarRect = GetTaskbarRect();
         if (taskbarRect is not { } tb) return FallbackTaskbarColor;
@@ -1094,7 +1181,7 @@ public sealed class TaskbarWindow
     private static string FormatDuration(TimeSpan d) =>
         d.TotalHours >= 1 ? $"{(int)d.TotalHours}h {d.Minutes}m" : $"{d.Minutes}m";
 
-    private static int ComputeWidth(List<CircleSlot> slots)
+    private int ComputeWidth(List<CircleSlot> slots)
     {
         var count = Math.Max(1, slots.Count); // at least the grey placeholder
         return Padding * 2 + count * CircleDiameter + (count - 1) * Gap;
@@ -1104,7 +1191,7 @@ public sealed class TaskbarWindow
     /// whatever sits immediately left of the tray (TrafficMonitor's own window, if
     /// running — detected directly rather than assumed, so this doesn't silently
     /// collide with it), vertically centered in the taskbar's own rect.</summary>
-    private static (int x, int y) ComputePosition(int width)
+    private (int x, int y) ComputePosition(int width)
     {
         if (GetTaskbarRect() is not { } taskbarRect) return (0, 0); // taskbar not found (Explorer restarting?) — next timer tick retries
         var taskbar = Win32.FindWindow("Shell_TrayWnd", null);
@@ -1135,6 +1222,13 @@ public sealed class TaskbarWindow
         Win32.GetWindowRect(trayNotify, out var notifyRect);
         var x = notifyRect.Left - width - TrayMargin;
         return (x, y);
+    }
+
+    private void UpdateScale()
+    {
+        var taskbar = Win32.FindWindow("Shell_TrayWnd", null);
+        var dpi = taskbar == IntPtr.Zero ? 0 : Win32.GetDpiForWindow(taskbar);
+        if (dpi > 0) _scale = dpi / DesignDpi;
     }
 
     private static Win32.RECT? GetTaskbarRect()

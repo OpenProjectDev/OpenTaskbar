@@ -104,8 +104,9 @@ public static class VirtualDesktopInterop
             var hr = Manager.GetWindowDesktopId(hwnd, out var id);
             return hr == 0 ? id : null;
         }
-        catch
+        catch (Exception ex)
         {
+            LogFailure("GetWindowDesktopId", ex);
             _manager = null; // drop a possibly-broken proxy, retry fresh next call
             return null;
         }
@@ -121,8 +122,9 @@ public static class VirtualDesktopInterop
             var hr = Manager.IsWindowOnCurrentVirtualDesktop(hwnd, out var onCurrent);
             return hr == 0 ? onCurrent != 0 : null;
         }
-        catch
+        catch (Exception ex)
         {
+            LogFailure("IsWindowOnCurrentVirtualDesktop", ex);
             _manager = null;
             return null;
         }
@@ -135,6 +137,7 @@ public static class VirtualDesktopInterop
     {
         try
         {
+            if (Win32.IsIconic(hwnd)) Win32.ShowWindow(hwnd, Win32.SW_RESTORE); // focusing alone leaves it minimized
             return Win32.SetForegroundWindow(hwnd);
         }
         catch
@@ -142,6 +145,9 @@ public static class VirtualDesktopInterop
             return false;
         }
     }
+
+    private static void LogFailure(string what, Exception ex) =>
+        DiagLog.Write($"desktops: {what} failed: {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");
 
     private static IVirtualDesktopManagerInternal GetManagerInternal()
     {
@@ -197,8 +203,9 @@ public static class VirtualDesktopInterop
             }
             return (result, currentId);
         }
-        catch
+        catch (Exception ex)
         {
+            LogFailure("reading the desktop list", ex);
             return (null, null); // undocumented path broke (Windows update, etc.) — fall back, don't guess
         }
     }
@@ -230,8 +237,9 @@ public static class VirtualDesktopInterop
             }
             return false;
         }
-        catch
+        catch (Exception ex)
         {
+            LogFailure("switching desktop", ex);
             return false;
         }
     }

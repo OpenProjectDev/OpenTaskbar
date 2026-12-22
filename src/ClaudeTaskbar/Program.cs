@@ -13,10 +13,12 @@ internal static class Program
         // ELECTRON_RUN_AS_NODE=1. Every process it starts inherits that too, so the
         // vscode:// deep link's Code.exe ran as plain Node and silently did nothing.
         // Confirmed: the same link did nothing from a shell with that variable set. None of
-        // these variables mean anything outside VS Code/Claude Code, so drop them all.
+        // these variables mean anything outside VS Code/Claude Code, so drop them all, except
+        // CLAUDE_CONFIG_DIR, the user's own setting for where Claude Code's files are (ClaudeDir).
         foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
         {
             var name = (string)e.Key;
+            if (name.Equals("CLAUDE_CONFIG_DIR", StringComparison.OrdinalIgnoreCase)) continue;
             if (name == "ELECTRON_RUN_AS_NODE" || name.StartsWith("VSCODE_", StringComparison.OrdinalIgnoreCase)
                 || name.StartsWith("CLAUDE", StringComparison.OrdinalIgnoreCase))
             {

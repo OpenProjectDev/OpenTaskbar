@@ -30,12 +30,6 @@ public static class VsCodeEditorStateReader
     // the file, not every 400ms poll.
     private static readonly Dictionary<string, (DateTime Mtime, TabInfo? Info)> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    public static TabInfo? TryGetTabInfoForFolder(string workspaceFolderPath)
-    {
-        var ws = VsCodeWorkspaces.ForFolder(workspaceFolderPath);
-        return ws == null ? null : TryGetTabInfo(ws);
-    }
-
     public static TabInfo? TryGetTabInfo(VsCodeWorkspaces.Workspace workspace)
     {
         var dbPath = Path.Combine(workspace.HashDir, "state.vscdb");

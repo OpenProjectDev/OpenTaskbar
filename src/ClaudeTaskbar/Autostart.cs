@@ -15,7 +15,10 @@ public static class Autostart
         return key?.GetValue(ValueName) as string;
     }
 
-    public static bool IsEnabled => Command() != null;
+    /// <summary>On only when the value starts this exe. One left behind by a copy that was
+    /// moved or deleted starts nothing, so it reads as off, and turning it on repairs it.</summary>
+    public static bool IsEnabled =>
+        string.Equals(Command()?.Trim().Trim('"'), Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>On: start this exe, from where it is now, at sign-in. Off: remove the value.</summary>
     public static void Set(bool enabled)

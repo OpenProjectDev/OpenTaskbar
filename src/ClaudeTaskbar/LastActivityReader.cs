@@ -20,8 +20,7 @@ namespace ClaudeTaskbar;
 /// </summary>
 public static class LastActivityReader
 {
-    private static readonly string ProjectsRoot = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
+    private static readonly string ProjectsRoot = Path.Combine(ClaudeDir.Path, "projects");
 
     /// <summary>The most recent real timestamp found in this project's own transcript
     /// storage for the given cwd — across all of Claude Code's session transcripts for

@@ -20,6 +20,9 @@ namespace ClaudeTaskbar;
 /// - End: a &lt;task-notification&gt; for that task id carrying a &lt;status&gt; (completed, failed,
 ///   stopped, killed; "… stream ended"). Events while it runs ("Monitor event: …") carry no
 ///   status, so they don't end it.
+/// - End, when Claude stops it itself: the TaskStop tool's result, "Successfully stopped task:
+///   &lt;id&gt;" with the id in `toolUseResult.task_id`. No notification follows one (checked
+///   2026-12-22: 26 of 26 stopped tasks had none).
 /// - Safety cap, labelled: Claude Code says when the watch expires. Past that time plus a
 ///   minute it stops counting even if no end record was seen, so a lost record can't keep a
 ///   circle yellow for good.
@@ -112,10 +115,16 @@ public static class TranscriptTasks
 
                     var start = line.IndexOf(StartMarker) >= 0 || line.IndexOf(BackgroundMarker) >= 0;
                     var end = line.IndexOf(EndMarker) >= 0;
-                    if (!start && !end) continue;
+                    var stop = line.IndexOf(StopMarker) >= 0;
+                    if (!start && !end && !stop) continue;
                     var text = System.Text.Encoding.UTF8.GetString(line);
                     if (start) OnStart(text, scan);
                     if (end) OnNotification(text, scan);
+                    if (stop && StoppedTask(text) is { } stopped)
+                    {
+                        scan.Expires.Remove(stopped.Id);
+                        scan.Outputs.Remove(stopped.Id);
+                    }
                 }
                 pending.Write(chunk, from, n - from);
             }
@@ -131,6 +140,30 @@ public static class TranscriptTasks
     private static readonly byte[] StartMarker = "Monitor started (task"u8.ToArray();
     private static readonly byte[] BackgroundMarker = "Command running in background with ID:"u8.ToArray();
     private static readonly byte[] EndMarker = "<task-notification>"u8.ToArray();
+
+    private static readonly byte[] StopMarker = "Successfully stopped task"u8.ToArray();
+
+    /// <summary>The task a TaskStop result says it stopped, and when; null for any other
+    /// record, such as one that merely quotes such a result.</summary>
+    public static (string Id, DateTime AtUtc)? StoppedTask(string line)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("type", out var t) || t.GetString() != "user") return null;
+            if (!root.TryGetProperty("toolUseResult", out var r) || r.ValueKind != JsonValueKind.Object) return null;
+            if (!r.TryGetProperty("message", out var m) || m.ValueKind != JsonValueKind.String
+                || !m.GetString()!.StartsWith("Successfully stopped task", StringComparison.Ordinal)) return null;
+            if (!r.TryGetProperty("task_id", out var id) || id.ValueKind != JsonValueKind.String) return null;
+            if (!root.TryGetProperty("timestamp", out var ts) || !ts.TryGetDateTime(out var at)) return null;
+            return (id.GetString()!, at.ToUniversalTime());
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>A user record whose tool result begins with the Monitor's start line. Only
     /// the result's own text counts, not a record that merely quotes it.</summary>

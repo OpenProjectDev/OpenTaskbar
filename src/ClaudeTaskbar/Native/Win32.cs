@@ -57,6 +57,8 @@ internal static class Win32
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
     [DllImport("user32.dll")]
+    public static extern uint GetDpiForWindow(IntPtr hWnd);
+    [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
@@ -227,6 +229,7 @@ internal static class Win32
     public const uint WM_DESTROY = 0x0002;
     public const uint WM_TIMER = 0x0113;
     public const uint WM_APP_REPAINT = 0x8000 + 1; // WM_APP + 1
+    public const uint WM_APP_SESSIONS = 0x8000 + 2; // the session reader has a new result
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOSIZE = 0x0001;

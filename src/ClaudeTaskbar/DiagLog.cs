@@ -16,8 +16,12 @@ public static class DiagLog
 
     private static readonly Dictionary<string, DateTime> LastWritten = new();
 
+    // Written from the window's thread and the session reader's.
+    private static readonly object Gate = new();
+
     public static void Write(string message)
     {
+        lock (Gate)
         try
         {
             if (LastWritten.TryGetValue(message, out var at) && DateTime.UtcNow - at < TimeSpan.FromMinutes(1)) return;
