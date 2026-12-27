@@ -46,7 +46,14 @@ public static class VsCodeEditorStateReader
 
         if (Cache.TryGetValue(workspace.HashDir, out var cached) && cached.Mtime == mtime) return cached.Info;
 
-        var info = Read(dbPath);
+        var info = Read(dbPath, out var noTabList);
+        if (noTabList)
+        {
+            // Read fine, and there is no tab list in it (a window that never had an editor open):
+            // the same answer until VS Code writes the file again, so not asked every tick.
+            Cache[workspace.HashDir] = (mtime, cached.Info);
+            return cached.Info;
+        }
         if (info == null)
         {
             // BUG found live, 2026-09-28 (a window's two Claude tabs still showed as one
@@ -64,8 +71,9 @@ public static class VsCodeEditorStateReader
         return info;
     }
 
-    private static TabInfo? Read(string dbPath)
+    private static TabInfo? Read(string dbPath, out bool noTabList)
     {
+        noTabList = false;
         try
         {
             // Pooling off: Microsoft.Data.Sqlite pools by default, which would keep a native
@@ -78,6 +86,7 @@ public static class VsCodeEditorStateReader
             if (!reader.Read())
             {
                 DiagLog.Write($"vscdb: no editor-part row in {dbPath}");
+                noTabList = true;
                 return null;
             }
 
@@ -85,6 +94,7 @@ public static class VsCodeEditorStateReader
             if (!doc.RootElement.TryGetProperty("editorpart.state", out var editorpartState))
             {
                 DiagLog.Write($"vscdb: no editorpart.state in {dbPath}");
+                noTabList = true;
                 return null;
             }
 

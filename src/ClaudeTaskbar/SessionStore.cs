@@ -195,32 +195,35 @@ public sealed class SessionStore : IDisposable
         // said in it. A brand-new real tab appears once VS Code saves its tab list (~60s).
         var shown = sessions.Where(s => s.WindowHandle.HasValue && (s.IsOpenAsTab || (HasTranscript(s) && !ClosedAsTab(s, open)))).ToList();
 
-        // Codex sessions (CodexSessions): a thread that is alive, in the window whose tab list
-        // holds it, else in the open window whose folder holds its cwd.
+        // Codex sessions (CodexSessions): a thread that is alive, in the window whose Codex
+        // holds it, unless it was only looked at there and left.
         foreach (var c in CodexSessions.Read())
         {
             ResolveCodexWindow(c, open);
-            if (!c.WindowHandle.HasValue) continue;
+            if (!c.WindowHandle.HasValue || (c.IsSuperseded && !c.IsOpenAsTab)) continue;
             ApplySeen(c);
             shown.Add(c);
         }
         return shown;
     }
 
-    /// <summary>The window a Codex thread belongs to. By its tab (the saved tab list names the
-    /// thread), else by the deepest open workspace folder containing the thread's cwd. Not by
-    /// a ghost-prone shortcut: a parent folder's window contains every project, so a thread
-    /// whose own window is closed would land in it (found on the Claude side, 2026-11-09);
-    /// here a thread is only listed while Codex holds its lock, which ends with its window.</summary>
+    /// <summary>The window a Codex thread belongs to: the one whose Codex holds it
+    /// (CodexHosts), whatever folder the thread was started in. Only when that can't be told,
+    /// the window whose saved tab list names it, else the one open on exactly its folder.
+    ///
+    /// Never a parent folder's window. BUG found live, 2026-12-27: a thread of one project,
+    /// loaded by another project's window, showed in the window open on the folder that
+    /// contains them both. It is the ghost found on the Claude side on 2026-11-08; here it was
+    /// wrongly assumed that a held lock means the thread's own window is open.</summary>
     private static void ResolveCodexWindow(SessionState s, List<OpenWindow> open)
     {
-        var byTab = open.FirstOrDefault(w => w.Tabs?.OrderedSessionIds.Contains(s.SessionId, StringComparer.OrdinalIgnoreCase) == true);
-        var window = byTab ?? open
-            .Where(w => IsUnderOrEqual(s.Cwd, w.Workspace.FolderPath))
-            .OrderByDescending(w => w.Workspace.FolderPath.Length)
-            .FirstOrDefault();
-        s.IsOpenAsTab = byTab != null;
+        bool Lists(OpenWindow w) => w.Tabs?.OrderedSessionIds.Contains(s.SessionId, StringComparer.OrdinalIgnoreCase) == true;
+        var window = s.HostWorkspaceHash != null
+            ? open.FirstOrDefault(w => string.Equals(Path.GetFileName(w.Workspace.HashDir), s.HostWorkspaceHash, StringComparison.OrdinalIgnoreCase))
+            : open.FirstOrDefault(Lists)
+              ?? open.FirstOrDefault(w => string.Equals(VsCodeWorkspaces.Normalize(s.Cwd), VsCodeWorkspaces.Normalize(w.Workspace.FolderPath), StringComparison.OrdinalIgnoreCase));
         if (window == null) return;
+        s.IsOpenAsTab = Lists(window);
         s.CanonicalCwd = window.Workspace.FolderPath;
         s.WindowHandle = window.Hwnd;
         s.WindowTabs = window.Tabs;

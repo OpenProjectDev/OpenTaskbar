@@ -45,6 +45,12 @@ public sealed class SessionState
     // title matching on ProjectName.
     public IntPtr? WindowHandle { get; set; }
 
+    // Codex only (CodexSessions): the workspace storage folder of the window whose Codex holds
+    // the thread, null when unknown; and whether the thread was only looked at there and
+    // another has been opened since.
+    public string? HostWorkspaceHash { get; init; }
+    public bool IsSuperseded { get; set; }
+
     // That window's saved tab list (order and focus), for laying out a capsule.
     public VsCodeEditorStateReader.TabInfo? WindowTabs { get; set; }
 

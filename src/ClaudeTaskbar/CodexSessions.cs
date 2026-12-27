@@ -12,8 +12,13 @@ namespace ClaudeTaskbar;
 /// all of it is Codex's internal layout, so every read degrades to "no Codex circles", never
 /// to a guess):
 /// - A thread is alive while `~/.codex/thread-writer-locks/&lt;thread id&gt;.lock` is held open
-///   by a codex.exe (Restart Manager shows the holder; a closed thread's lock is free). That
-///   is the existence signal: no timer and no tab-list lag.
+///   by a codex.exe (FileHolders shows the holder). That is the existence signal: no timer and
+///   no tab-list lag. The holder also says which window (CodexHosts). Its write time is when
+///   the thread was loaded.
+/// - Loaded is not the same as open: a window's Codex keeps every thread it has opened, so one
+///   that was clicked in the sidebar and left again still holds its lock. BUG found live,
+///   2026-12-27 (a circle for a thread that was open nowhere, in a window of another folder):
+///   see MarkSuperseded, and SessionStore.ResolveCodexWindow for the window.
 /// - The thread's history is `~/.codex/sessions/YYYY/MM/DD/rollout-&lt;time&gt;-&lt;id&gt;.jsonl`. Its
 ///   first record, `session_meta`, has `cwd` and `source` ("vscode" for the extension; a
 ///   terminal session has another, and isn't shown). The turn lifecycle is `event_msg`
@@ -44,21 +49,61 @@ public static class CodexSessions
 
     // ---- Which threads are alive.
 
-    private static readonly TimeSpan HeldCacheFor = TimeSpan.FromSeconds(1.5);
-    private static readonly Dictionary<string, (DateTime At, bool Held)> HeldCache = new(StringComparer.OrdinalIgnoreCase);
+    private const int ErrorLockViolation = unchecked((int)0x80070021);
+    private static readonly TimeSpan RetryHolderAfter = TimeSpan.FromSeconds(5);
+    private static readonly Dictionary<string, (uint? Holder, DateTime LoadedUtc, DateTime AskedAt)> Holders = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Whether a Codex process holds this thread's writer lock. An unanswered question
-    /// repeats the last answer, and with none counts as not alive (a missing signal never makes
-    /// a circle).</summary>
-    private static bool IsHeld(string lockFile)
+    /// <summary>The Codex process holding this thread's writer lock, or null. An unanswered
+    /// question repeats the last answer, and with none counts as not alive (a missing signal
+    /// never makes a circle).
+    ///
+    /// Whether the lock is held is asked on every read, cheaply (IsLocked). Which process holds
+    /// it is not: that makes Windows walk every open handle on the system (about 55 ms of CPU),
+    /// so the answer is kept until the lock is taken again or that process ends.</summary>
+    private static uint? HolderOf(string lockFile)
     {
-        if (HeldCache.TryGetValue(lockFile, out var c) && DateTime.UtcNow - c.At < HeldCacheFor) return c.Held;
-        var holders = FileHolders.Of(lockFile);
-        bool held;
-        if (holders == null) held = c.At != default && c.Held;
-        else held = holders.Any(IsCodexProcess);
-        HeldCache[lockFile] = (DateTime.UtcNow, held);
-        return held;
+        Holders.TryGetValue(lockFile, out var known);
+        switch (IsLocked(lockFile))
+        {
+            case false: Holders.Remove(lockFile); return null;
+            case null: return known.Holder;
+        }
+        var loaded = File.GetLastWriteTimeUtc(lockFile); // Codex writes it when it takes the lock
+        if (known.LoadedUtc == loaded
+            && (known.Holder is { } pid ? IsAlive(pid) : DateTime.UtcNow - known.AskedAt < RetryHolderAfter)) return known.Holder;
+        var holder = FileHolders.Of(lockFile)?.Where(IsCodexProcess).Select(p => (uint?)p).FirstOrDefault();
+        Holders[lockFile] = (holder, loaded, DateTime.UtcNow);
+        return holder;
+    }
+
+    /// <summary>Whether Codex's lock on the file is held, or null when that can't be told. Codex
+    /// locks a range of the file (LockFileEx), so reading it fails with ERROR_LOCK_VIOLATION
+    /// exactly while a thread is loaded (checked 2026-12-27). The read shares everything and
+    /// locks nothing, so it can't get in the way of Codex's own open or lock.</summary>
+    public static bool? IsLocked(string lockFile)
+    {
+        try
+        {
+            using var fs = new FileStream(lockFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+            fs.Read(new byte[1], 0, 1);
+            return false;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (IOException ex) when (ex.HResult == ErrorLockViolation) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static bool IsAlive(uint pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     private static bool IsCodexProcess(uint pid)
@@ -84,16 +129,16 @@ public static class CodexSessions
     /// (SessionStore resolves that).</summary>
     public static List<SessionState> Read()
     {
-        var result = new List<SessionState>();
+        var loaded = new List<(SessionState Session, uint Holder, DateTime LoadedUtc)>();
         try
         {
             var locks = Path.Combine(Home, "thread-writer-locks");
-            if (!Directory.Exists(locks)) return result;
+            if (!Directory.Exists(locks)) return new List<SessionState>();
             var titles = Titles();
             foreach (var lockFile in Directory.EnumerateFiles(locks, "*.lock"))
             {
                 var id = Path.GetFileNameWithoutExtension(lockFile);
-                if (!Guid.TryParse(id, out _) || !IsHeld(lockFile)) continue; // also skips ".coordination.lock"
+                if (!Guid.TryParse(id, out _) || HolderOf(lockFile) is not { } holder) continue; // also skips ".coordination.lock"
                 var rollout = RolloutFor(id);
                 if (rollout == null) continue;
                 var scan = ScanRollout(rollout);
@@ -105,7 +150,7 @@ public static class CodexSessions
                     "idle" or "aborted" => "idle", // an interrupt is the user's own act, not an error
                     _ => "start",
                 };
-                result.Add(new SessionState
+                loaded.Add((new SessionState
                 {
                     SessionId = Prefix + id,
                     Cwd = scan.Cwd,
@@ -115,14 +160,30 @@ public static class CodexSessions
                     Provider = "codex",
                     TokensTotal = scan.Tokens,
                     TabTitle = titles.GetValueOrDefault(id),
-                });
+                    HostWorkspaceHash = CodexHosts.WorkspaceHashOf(holder),
+                }, holder, File.GetLastWriteTimeUtc(lockFile)));
             }
         }
         catch (Exception ex)
         {
             DiagLog.Write($"codex: read failed: {ex.GetType().Name}: {ex.Message}");
         }
-        return result;
+        MarkSuperseded(loaded);
+        return loaded.Select(l => l.Session).ToList();
+    }
+
+    /// <summary>Marks the threads that were only looked at: nothing has happened in them since
+    /// their window's Codex loaded them, and it has loaded another one later. Codex records no
+    /// "closed", so this is what tells a thread left behind from the one on screen. A thread
+    /// with a turn since it was loaded was used there, and keeps its circle.</summary>
+    public static void MarkSuperseded(List<(SessionState Session, uint Holder, DateTime LoadedUtc)> loaded)
+    {
+        foreach (var window in loaded.GroupBy(l => l.Holder))
+        {
+            var latest = window.Max(l => l.LoadedUtc);
+            foreach (var (s, _, at) in window)
+                s.IsSuperseded = at < latest && s.State != "working" && s.UpdatedAtUtc < at;
+        }
     }
 
     // ---- Rollout files.
